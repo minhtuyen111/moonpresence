@@ -44,28 +44,7 @@
         </activity>
 
         <!-- Discord SDK authentication activity -->
-        <activity
-            android:name="com.discord.socialsdk.AuthenticationActivity"
-            android:exported="true"
-            tools:node="merge">
 
-            <intent-filter>
-
-                <action
-                    android:name="android.intent.action.VIEW" />
-
-                <category
-                    android:name="android.intent.category.DEFAULT" />
-
-                <category
-                    android:name="android.intent.category.BROWSABLE" />
-
-                <data
-                    android:scheme="${discordScheme}" />
-
-            </intent-filter>
-
-        </activity>
 
         <!-- Discord Rich Presence background service -->
         <service
