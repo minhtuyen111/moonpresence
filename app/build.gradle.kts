@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val discordAppId = (project.findProperty("DISCORD_APP_ID") as String).trim()
+
 android {
     namespace = "com.example.moonpresence"
     compileSdk = 34
@@ -14,41 +16,27 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-
-        ndk {
-            abiFilters += listOf(
-                "arm64-v8a",
-                "armeabi-v7a",
-                "x86_64"
-            )
-        }
-
-        manifestPlaceholders["discordScheme"] =
-            "discord-1557368820430274604"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        buildConfigField("long", "APP_ID", "${discordAppId}L")
+        manifestPlaceholders["discordScheme"] = "discord-$discordAppId"
     }
 
-    buildFeatures {
-        buildConfig = false
-    }
+    buildFeatures { buildConfig = true }
 
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"        }
+            version = "3.22.1"
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
-    implementation(
-        files("libs/discord_partner_sdk.aar")
-    )
+    implementation(files("libs/discord_partner_sdk.aar"))
 }
