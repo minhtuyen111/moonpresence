@@ -20,7 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
-class MainActivity : Activity {
+class MainActivity : Activity() {
 
     companion object {
         private const val NOTIFICATION_PERMISSION_REQUEST = 1001
@@ -87,7 +87,7 @@ class MainActivity : Activity {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(105, 105, 118))
             textSize = 15f
-            singleLine = true
+            isSingleLine = true
 
             setPadding(
                 dp(18),
