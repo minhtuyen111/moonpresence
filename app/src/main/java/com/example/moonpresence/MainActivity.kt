@@ -24,9 +24,7 @@ class MainActivity : Activity() {
     companion object {
         private const val NOTIFICATION_PERMISSION_REQUEST = 1001
 
-        init {
-            System.loadLibrary("moonpresence")
-        }
+        // Native library disabled for startup crash test.
     }
 
     private external fun nativeStart(
