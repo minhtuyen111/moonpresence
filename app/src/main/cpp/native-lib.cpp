@@ -109,7 +109,7 @@ static void StartPresence(
         LOGI("Activity built");
 
         g_client->UpdateRichPresence(
-            std::move(activity),
+            activity,
             [](const discordpp::ClientResult& result) {
 
                 if (result.Successful()) {
