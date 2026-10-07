@@ -1,9 +1,11 @@
 #include <jni.h>
 #include <android/log.h>
 #include <ctime>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
+#include <exception>
 
 #define DISCORDPP_IMPLEMENTATION
 #include "include/discordpp.h"
@@ -17,6 +19,7 @@
     __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 static std::shared_ptr<discordpp::Client> g_client;
+static bool g_presenceStarted = false;
 
 static std::string JStringToString(
         JNIEnv* env,
@@ -27,19 +30,13 @@ static std::string JStringToString(
     }
 
     const char* chars =
-        env->GetStringUTFChars(
-            value,
-            nullptr
-        );
+        env->GetStringUTFChars(value, nullptr);
 
     std::string result =
         chars ? chars : "";
 
     if (chars) {
-        env->ReleaseStringUTFChars(
-            value,
-            chars
-        );
+        env->ReleaseStringUTFChars(value, chars);
     }
 
     return result;
@@ -53,17 +50,25 @@ static void StartPresence(
         const std::string& imageKey) {
 
     try {
+        LOGI("StartPresence begin");
+
         if (!g_client) {
+            LOGI("Creating Discord client");
+
             g_client =
-                std::make_shared<
-                    discordpp::Client
-                >();
+                std::make_shared<discordpp::Client>();
+
+            LOGI("Discord client created");
         }
 
-        /*
-         * Đổi Application ID runtime.
-         */
+        LOGI(
+            "Setting Application ID: %llu",
+            static_cast<unsigned long long>(appId)
+        );
+
         g_client->SetApplicationId(appId);
+
+        LOGI("Application ID set");
 
         discordpp::Activity activity;
 
@@ -76,34 +81,21 @@ static void StartPresence(
         );
 
         if (!details.empty()) {
-            activity.SetDetails(
-                details
-            );
+            activity.SetDetails(details);
         }
 
         if (!state.empty()) {
-            activity.SetState(
-                state
-            );
+            activity.SetState(state);
         }
 
         if (!imageKey.empty()) {
             discordpp::ActivityAssets assets;
 
-            assets.SetLargeImage(
-                imageKey
-            );
+            assets.SetLargeImage(imageKey);
 
-            activity.SetAssets(
-                assets
-            );
+            activity.SetAssets(assets);
         }
 
-        /*
-         * Timer bắt đầu tại thời điểm START.
-         *
-         * Không đặt end time nên timer không tự kết thúc.
-         */
         discordpp::ActivityTimestamps timestamps;
 
         timestamps.SetStart(
@@ -112,9 +104,9 @@ static void StartPresence(
             )
         );
 
-        activity.SetTimestamps(
-            timestamps
-        );
+        activity.SetTimestamps(timestamps);
+
+        LOGI("Activity built");
 
         g_client->UpdateRichPresence(
             std::move(activity),
@@ -133,9 +125,21 @@ static void StartPresence(
             }
         );
 
-    } catch (...) {
+        g_presenceStarted = true;
+
+        LOGI("UpdateRichPresence submitted");
+
+    } catch (const std::exception& e) {
+
         LOGE(
-            "Exception while starting presence"
+            "C++ exception in StartPresence: %s",
+            e.what()
+        );
+
+    } catch (...) {
+
+        LOGE(
+            "Unknown C++ exception in StartPresence"
         );
     }
 }
@@ -151,37 +155,71 @@ Java_com_example_moonpresence_PresenceService_nativeStart(
         jstring state,
         jstring imageKey) {
 
-    const std::string name =
-        JStringToString(
-            env,
-            activityName
+    try {
+        LOGI("nativeStart called");
+
+        if (appId <= 0) {
+            LOGE("Invalid Application ID");
+            return;
+        }
+
+        const std::string name =
+            JStringToString(
+                env,
+                activityName
+            );
+
+        const std::string detailText =
+            JStringToString(
+                env,
+                details
+            );
+
+        const std::string stateText =
+            JStringToString(
+                env,
+                state
+            );
+
+        const std::string image =
+            JStringToString(
+                env,
+                imageKey
+            );
+
+        if (name.empty()) {
+            LOGE("Activity name is empty");
+            return;
+        }
+
+        LOGI(
+            "Starting presence: %s",
+            name.c_str()
         );
 
-    const std::string detailText =
-        JStringToString(
-            env,
-            details
+        StartPresence(
+            static_cast<uint64_t>(appId),
+            name,
+            detailText,
+            stateText,
+            image
         );
 
-    const std::string stateText =
-        JStringToString(
-            env,
-            state
+        LOGI("nativeStart finished");
+
+    } catch (const std::exception& e) {
+
+        LOGE(
+            "C++ exception in nativeStart: %s",
+            e.what()
         );
 
-    const std::string image =
-        JStringToString(
-            env,
-            imageKey
-        );
+    } catch (...) {
 
-    StartPresence(
-        static_cast<uint64_t>(appId),
-        name,
-        detailText,
-        stateText,
-        image
-    );
+        LOGE(
+            "Unknown C++ exception in nativeStart"
+        );
+    }
 }
 
 extern "C"
@@ -191,10 +229,20 @@ Java_com_example_moonpresence_PresenceService_nativeTick(
         jobject) {
 
     try {
+
         discordpp::RunCallbacks();
-    } catch (...) {
+
+    } catch (const std::exception& e) {
+
         LOGE(
-            "Exception while running Discord callbacks"
+            "C++ exception in RunCallbacks: %s",
+            e.what()
+        );
+
+    } catch (...) {
+
+        LOGE(
+            "Unknown C++ exception in RunCallbacks"
         );
     }
 }
@@ -206,16 +254,36 @@ Java_com_example_moonpresence_PresenceService_nativeStop(
         jobject) {
 
     try {
-        if (g_client) {
+
+        LOGI("nativeStop called");
+
+        if (!g_client) {
+            LOGI("No Discord client to stop");
+            return;
+        }
+
+        if (g_presenceStarted) {
+
             g_client->ClearRichPresence();
 
             LOGI(
                 "Discord Rich Presence cleared"
             );
+
+            g_presenceStarted = false;
         }
-    } catch (...) {
+
+    } catch (const std::exception& e) {
+
         LOGE(
-            "Exception while clearing presence"
+            "C++ exception in nativeStop: %s",
+            e.what()
+        );
+
+    } catch (...) {
+
+        LOGE(
+            "Unknown C++ exception in nativeStop"
         );
     }
 }

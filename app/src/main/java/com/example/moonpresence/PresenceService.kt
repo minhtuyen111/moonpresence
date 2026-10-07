@@ -14,12 +14,15 @@ import android.os.Looper
 class PresenceService : Service() {
 
     companion object {
+
         private const val CHANNEL_ID =
             "moonpresence_presence"
 
-        private const val NOTIFICATION_ID = 10001
+        private const val NOTIFICATION_ID =
+            10001
 
-        private const val TICK_INTERVAL = 16L
+        private const val TICK_INTERVAL =
+            50L
 
         init {
             System.loadLibrary("moonpresence")
@@ -47,6 +50,7 @@ class PresenceService : Service() {
         object : Runnable {
 
             override fun run() {
+
                 if (!running) {
                     return
                 }
@@ -56,10 +60,12 @@ class PresenceService : Service() {
                 } catch (_: Throwable) {
                 }
 
-                handler.postDelayed(
-                    this,
-                    TICK_INTERVAL
-                )
+                if (running) {
+                    handler.postDelayed(
+                        this,
+                        TICK_INTERVAL
+                    )
+                }
             }
         }
 
@@ -71,20 +77,26 @@ class PresenceService : Service() {
         val notification =
             createNotification()
 
-        if (Build.VERSION.SDK_INT >= 29) {
+        try {
 
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
+            if (Build.VERSION.SDK_INT >= 29) {
 
-        } else {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo
+                        .FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
 
-            startForeground(
-                NOTIFICATION_ID,
-                notification
-            )
+            } else {
+
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification
+                )
+            }
+
+        } catch (_: Throwable) {
         }
     }
 
@@ -127,6 +139,8 @@ class PresenceService : Service() {
                 activityName.isNotBlank()
             ) {
 
+                stopTicker()
+
                 nativeStart(
                     appId,
                     activityName,
@@ -150,59 +164,66 @@ class PresenceService : Service() {
 
     private fun restoreSavedPresence() {
 
-        val prefs =
-            getSharedPreferences(
-                "moonpresence",
-                MODE_PRIVATE
+        try {
+
+            val prefs =
+                getSharedPreferences(
+                    "moonpresence",
+                    MODE_PRIVATE
+                )
+
+            val appIdText =
+                prefs.getString(
+                    "app_id",
+                    ""
+                ) ?: ""
+
+            val appId =
+                appIdText.toLongOrNull()
+                    ?: return
+
+            val activityName =
+                prefs.getString(
+                    "activity_name",
+                    ""
+                ) ?: ""
+
+            if (activityName.isBlank()) {
+                return
+            }
+
+            val details =
+                prefs.getString(
+                    "details",
+                    ""
+                ) ?: ""
+
+            val state =
+                prefs.getString(
+                    "state",
+                    ""
+                ) ?: ""
+
+            val imageKey =
+                prefs.getString(
+                    "image_key",
+                    ""
+                ) ?: ""
+
+            stopTicker()
+
+            nativeStart(
+                appId,
+                activityName,
+                details,
+                state,
+                imageKey
             )
 
-        val appIdText =
-            prefs.getString(
-                "app_id",
-                ""
-            ) ?: ""
+            startTicker()
 
-        val appId =
-            appIdText.toLongOrNull()
-                ?: return
-
-        val activityName =
-            prefs.getString(
-                "activity_name",
-                ""
-            ) ?: ""
-
-        if (activityName.isBlank()) {
-            return
+        } catch (_: Throwable) {
         }
-
-        val details =
-            prefs.getString(
-                "details",
-                ""
-            ) ?: ""
-
-        val state =
-            prefs.getString(
-                "state",
-                ""
-            ) ?: ""
-
-        val imageKey =
-            prefs.getString(
-                "image_key",
-                ""
-            ) ?: ""
-
-        nativeStart(
-            appId,
-            activityName,
-            details,
-            state,
-            imageKey
-        )
-
-        startTicker()
     }
 
     private fun startTicker() {
@@ -213,11 +234,16 @@ class PresenceService : Service() {
 
         running = true
 
-        handler.removeCallbacks(
-            ticker
-        )
+        handler.removeCallbacks(ticker)
 
         handler.post(ticker)
+    }
+
+    private fun stopTicker() {
+
+        running = false
+
+        handler.removeCallbacks(ticker)
     }
 
     private fun createNotificationChannel() {
@@ -247,9 +273,7 @@ class PresenceService : Service() {
                 setShowBadge(false)
             }
 
-        manager.createNotificationChannel(
-            channel
-        )
+        manager.createNotificationChannel(channel)
     }
 
     private fun createNotification(): Notification {
@@ -296,11 +320,7 @@ class PresenceService : Service() {
 
     override fun onDestroy() {
 
-        running = false
-
-        handler.removeCallbacks(
-            ticker
-        )
+        stopTicker()
 
         try {
             nativeStop()
