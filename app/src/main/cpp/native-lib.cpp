@@ -1,289 +1,99 @@
+// app/src/main/cpp/native-lib.cpp
 #include <jni.h>
 #include <android/log.h>
 #include <ctime>
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <utility>
-#include <exception>
 
 #define DISCORDPP_IMPLEMENTATION
 #include "include/discordpp.h"
 
 #define TAG "MoonPresence"
-
-#define LOGI(...) \
-    __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
-
-#define LOGE(...) \
-    __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 static std::shared_ptr<discordpp::Client> g_client;
-static bool g_presenceStarted = false;
+static uint64_t g_appId = 0;
 
-static std::string JStringToString(
-        JNIEnv* env,
-        jstring value) {
+// ====== SỬA NỘI DUNG Ở ĐÂY ======
+static void SendPresence() {
+    discordpp::Activity activity;
+    activity.SetType(discordpp::ActivityTypes::Playing);
+    activity.SetName("TÊN HOẠT ĐỘNG");   // dòng đậm trên cùng
+    activity.SetDetails("DÒNG 2");       // dòng nhỏ
+    activity.SetState("DÒNG 3");         // dòng thứ ba
 
-    if (!value) {
-        return "";
-    }
+    discordpp::ActivityAssets assets;
+    assets.SetLargeImage("moon");        // key ảnh trong Developer Portal
+    activity.SetAssets(assets);
 
-    const char* chars =
-        env->GetStringUTFChars(value, nullptr);
+    discordpp::ActivityTimestamps ts;
+    ts.SetStart((uint64_t)std::time(nullptr));  // đếm từ lúc bật; xóa 3 dòng này nếu không muốn giờ
+    activity.SetTimestamps(ts);
 
-    std::string result =
-        chars ? chars : "";
+    discordpp::ActivityButton button;
+    button.SetLabel("NHÃN NÚT");
+    button.SetUrl("https://example.com");
+    activity.AddButton(button);
 
-    if (chars) {
-        env->ReleaseStringUTFChars(value, chars);
-    }
-
-    return result;
+    g_client->UpdateRichPresence(std::move(activity), [](discordpp::ClientResult r) {
+        if (r.Successful()) LOGI("Rich Presence da cap nhat");
+        else LOGE("UpdateRichPresence loi: %s", r.Error().c_str());
+    });
 }
+// =================================
 
-static void StartPresence(
-        uint64_t appId,
-        const std::string& activityName,
-        const std::string& details,
-        const std::string& state,
-        const std::string& imageKey) {
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_moonpresence_MainActivity_nativeStart(JNIEnv*, jobject, jlong appId) {
+    g_appId = (uint64_t)appId;
+    g_client = std::make_shared<discordpp::Client>();
 
-    try {
-        LOGI("StartPresence begin");
+    g_client->AddLogCallback([](std::string msg, discordpp::LoggingSeverity sev) {
+        LOGI("[SDK %d] %s", (int)sev, msg.c_str());
+    }, discordpp::LoggingSeverity::Info);
 
-        if (!g_client) {
-            LOGI("Creating Discord client");
-
-            g_client =
-                std::make_shared<discordpp::Client>();
-
-            LOGI("Discord client created");
-        }
-
-        LOGI(
-            "Setting Application ID: %llu",
-            static_cast<unsigned long long>(appId)
-        );
-
-        g_client->SetApplicationId(appId);
-
-        LOGI("Application ID set");
-
-        discordpp::Activity activity;
-
-        activity.SetType(
-            discordpp::ActivityTypes::Playing
-        );
-
-        activity.SetName(
-            activityName
-        );
-
-        if (!details.empty()) {
-            activity.SetDetails(details);
-        }
-
-        if (!state.empty()) {
-            activity.SetState(state);
-        }
-
-        if (!imageKey.empty()) {
-            discordpp::ActivityAssets assets;
-
-            assets.SetLargeImage(imageKey);
-
-            activity.SetAssets(assets);
-        }
-
-        discordpp::ActivityTimestamps timestamps;
-
-        timestamps.SetStart(
-            static_cast<uint64_t>(
-                std::time(nullptr)
-            )
-        );
-
-        activity.SetTimestamps(timestamps);
-
-        LOGI("Activity built");
-
-        g_client->UpdateRichPresence(
-            activity,
-            [](const discordpp::ClientResult& result) {
-
-                if (result.Successful()) {
-                    LOGI(
-                        "Discord Rich Presence OK"
-                    );
-                } else {
-                    LOGE(
-                        "Discord Rich Presence ERROR: %s",
-                        result.Error().c_str()
-                    );
-                }
+    g_client->SetStatusChangedCallback(
+        [](discordpp::Client::Status status, discordpp::Client::Error err, int32_t detail) {
+            LOGI("Status: %s", discordpp::Client::StatusToString(status).c_str());
+            if (status == discordpp::Client::Status::Ready) {
+                SendPresence();
+            } else if (err != discordpp::Client::Error::None) {
+                LOGE("Loi: %s (%d)", discordpp::Client::ErrorToString(err).c_str(), detail);
             }
-        );
+        });
 
-        g_presenceStarted = true;
+    g_client->SetApplicationId(g_appId);
 
-        LOGI("UpdateRichPresence submitted");
+    auto verifier = g_client->CreateAuthorizationCodeVerifier();
+    discordpp::AuthorizationArgs args;
+    args.SetClientId(g_appId);
+    args.SetScopes(discordpp::Client::GetDefaultPresenceScopes());
+    args.SetCodeChallenge(verifier.Challenge());
 
-    } catch (const std::exception& e) {
-
-        LOGE(
-            "C++ exception in StartPresence: %s",
-            e.what()
-        );
-
-    } catch (...) {
-
-        LOGE(
-            "Unknown C++ exception in StartPresence"
-        );
-    }
-}
-
-extern "C"
-JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeStart(
-        JNIEnv* env,
-        jobject,
-        jlong appId,
-        jstring activityName,
-        jstring details,
-        jstring state,
-        jstring imageKey) {
-
-    try {
-        LOGI("nativeStart called");
-
-        if (appId <= 0) {
-            LOGE("Invalid Application ID");
+    g_client->Authorize(args, [verifier](discordpp::ClientResult result, std::string code,
+                                         std::string redirectUri) {
+        if (!result.Successful()) {
+            LOGE("Authorize loi: %s", result.Error().c_str());
             return;
         }
-
-        const std::string name =
-            JStringToString(
-                env,
-                activityName
-            );
-
-        const std::string detailText =
-            JStringToString(
-                env,
-                details
-            );
-
-        const std::string stateText =
-            JStringToString(
-                env,
-                state
-            );
-
-        const std::string image =
-            JStringToString(
-                env,
-                imageKey
-            );
-
-        if (name.empty()) {
-            LOGE("Activity name is empty");
-            return;
-        }
-
-        LOGI(
-            "Starting presence: %s",
-            name.c_str()
-        );
-
-        StartPresence(
-            static_cast<uint64_t>(appId),
-            name,
-            detailText,
-            stateText,
-            image
-        );
-
-        LOGI("nativeStart finished");
-
-    } catch (const std::exception& e) {
-
-        LOGE(
-            "C++ exception in nativeStart: %s",
-            e.what()
-        );
-
-    } catch (...) {
-
-        LOGE(
-            "Unknown C++ exception in nativeStart"
-        );
-    }
+        g_client->GetToken(g_appId, code, verifier.Verifier(), redirectUri,
+            [](discordpp::ClientResult r, std::string accessToken, std::string,
+               discordpp::AuthorizationTokenType, int32_t, std::string) {
+                if (!r.Successful()) {
+                    LOGE("GetToken loi: %s", r.Error().c_str());
+                    return;
+                }
+                g_client->UpdateToken(discordpp::AuthorizationTokenType::Bearer, accessToken,
+                    [](discordpp::ClientResult r2) {
+                        if (r2.Successful()) g_client->Connect();
+                        else LOGE("UpdateToken loi: %s", r2.Error().c_str());
+                    });
+            });
+    });
 }
 
-extern "C"
-JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeTick(
-        JNIEnv*,
-        jobject) {
-
-    try {
-
-        discordpp::RunCallbacks();
-
-    } catch (const std::exception& e) {
-
-        LOGE(
-            "C++ exception in RunCallbacks: %s",
-            e.what()
-        );
-
-    } catch (...) {
-
-        LOGE(
-            "Unknown C++ exception in RunCallbacks"
-        );
-    }
-}
-
-extern "C"
-JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeStop(
-        JNIEnv*,
-        jobject) {
-
-    try {
-
-        LOGI("nativeStop called");
-
-        if (!g_client) {
-            LOGI("No Discord client to stop");
-            return;
-        }
-
-        if (g_presenceStarted) {
-
-            g_client->ClearRichPresence();
-
-            LOGI(
-                "Discord Rich Presence cleared"
-            );
-
-            g_presenceStarted = false;
-        }
-
-    } catch (const std::exception& e) {
-
-        LOGE(
-            "C++ exception in nativeStop: %s",
-            e.what()
-        );
-
-    } catch (...) {
-
-        LOGE(
-            "Unknown C++ exception in nativeStop"
-        );
-    }
+// Gọi liên tục (~60 lần/giây) từ Kotlin để SDK xử lý callback
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_moonpresence_MainActivity_nativeTick(JNIEnv*, jobject) {
+    discordpp::RunCallbacks();
 }
