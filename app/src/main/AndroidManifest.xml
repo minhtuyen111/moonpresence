@@ -1,29 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Discord / network -->
+    <uses-permission
+        android:name="android.permission.INTERNET" />
+
+    <!-- Android 13+ notification -->
+    <uses-permission
+        android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Foreground Service -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- Android 14+ special-use foreground service -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
-        android:label="MoonPresence"
-        android:theme="@android:style/Theme.Material.Light">
+        android:label="@string/app_name"
+        android:icon="@drawable/leminhtuyen_avatar"
+        android:theme="@android:style/Theme.Material.Light"
+        android:allowBackup="true"
+        android:supportsRtl="true">
 
-        <activity android:name=".MainActivity" android:exported="true"
+        <!-- Main UI -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
             android:launchMode="singleTask">
+
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action
+                    android:name="android.intent.action.MAIN" />
+
+                <category
+                    android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
         </activity>
 
-        <activity android:name="com.discord.socialsdk.AuthenticationActivity"
-            android:exported="true" tools:node="merge">
+        <!-- Discord SDK authentication activity -->
+        <activity
+            android:name="com.discord.socialsdk.AuthenticationActivity"
+            android:exported="true"
+            tools:node="merge">
+
             <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${discordScheme}" />
+
+                <action
+                    android:name="android.intent.action.VIEW" />
+
+                <category
+                    android:name="android.intent.category.DEFAULT" />
+
+                <category
+                    android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="${discordScheme}" />
+
             </intent-filter>
+
         </activity>
+
+        <!-- Discord Rich Presence background service -->
+        <service
+            android:name=".PresenceService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Discord Rich Presence background connection" />
+
+        </service>
+
     </application>
+
 </manifest>
