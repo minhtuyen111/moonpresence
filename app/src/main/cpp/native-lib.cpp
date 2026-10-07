@@ -146,7 +146,7 @@ static void StartPresence(
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_example_moonpresence_PresenceService_nativeStart(
+Java_com_example_moonpresence_MainActivity_nativeStart(
         JNIEnv* env,
         jobject,
         jlong appId,
@@ -224,7 +224,7 @@ Java_com_example_moonpresence_PresenceService_nativeStart(
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_example_moonpresence_PresenceService_nativeTick(
+Java_com_example_moonpresence_MainActivity_nativeTick(
         JNIEnv*,
         jobject) {
 
@@ -249,7 +249,7 @@ Java_com_example_moonpresence_PresenceService_nativeTick(
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_example_moonpresence_PresenceService_nativeStop(
+Java_com_example_moonpresence_MainActivity_nativeStop(
         JNIEnv*,
         jobject) {
 

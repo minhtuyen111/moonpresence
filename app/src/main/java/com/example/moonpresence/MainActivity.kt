@@ -2,7 +2,6 @@ package com.example.moonpresence
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -24,7 +23,75 @@ class MainActivity : Activity() {
 
     companion object {
         private const val NOTIFICATION_PERMISSION_REQUEST = 1001
+
+        init {
+            System.loadLibrary("moonpresence")
+        }
     }
+
+    private external fun nativeStart(
+        appId: Long,
+        activityName: String,
+        details: String,
+        state: String,
+        imageKey: String
+    )
+
+    private external fun nativeTick()
+
+    private external fun nativeStop()
+
+    private val handler = android.os.Handler(mainLooper)
+
+    private var nativeRunning = false
+
+    private val nativeTicker = object : Runnable {
+        override fun run() {
+            if (!nativeRunning) return
+
+            try {
+                nativeTick()
+            } catch (_: Throwable) {
+            }
+
+            if (nativeRunning) {
+                handler.postDelayed(this, 50L)
+            }
+        }
+    }
+
+    private fun startNativePresence(
+        appId: Long,
+        activityName: String,
+        details: String,
+        state: String,
+        imageKey: String
+    ) {
+        nativeRunning = false
+        handler.removeCallbacks(nativeTicker)
+
+        nativeStart(
+            appId,
+            activityName,
+            details,
+            state,
+            imageKey
+        )
+
+        nativeRunning = true
+        handler.post(nativeTicker)
+    }
+
+    private fun stopNativePresence() {
+        nativeRunning = false
+        handler.removeCallbacks(nativeTicker)
+
+        try {
+            nativeStop()
+        } catch (_: Throwable) {
+        }
+    }
+
 
     private val prefs by lazy {
         getSharedPreferences("moonpresence", MODE_PRIVATE)
@@ -118,40 +185,6 @@ class MainActivity : Activity() {
             .putString("details", details)
             .putString("state", state)
             .apply()
-    }
-
-    private fun startPresenceService(
-        appId: Long,
-        activityName: String,
-        details: String,
-        state: String,
-        imageKey: String
-    ) {
-        val intent = Intent(
-            this,
-            PresenceService::class.java
-        ).apply {
-            putExtra("app_id", appId)
-            putExtra("activity_name", activityName)
-            putExtra("details", details)
-            putExtra("state", state)
-            putExtra("image_key", imageKey)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-    }
-
-    private fun stopPresenceService() {
-        stopService(
-            Intent(
-                this,
-                PresenceService::class.java
-            )
-        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -462,13 +495,22 @@ class MainActivity : Activity() {
                     stateText
                 )
 
-                startPresenceService(
-                    id,
-                    name,
-                    detailText,
-                    stateText,
-                    image
-                )
+                try {
+                    startNativePresence(
+                        id,
+                        name,
+                        detailText,
+                        stateText,
+                        image
+                    )
+                } catch (e: Throwable) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Native error: ${e.javaClass.simpleName}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setOnClickListener
+                }
 
                 text = "ACTIVITY RUNNING"
 
@@ -527,7 +569,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 pressAnimation(this)
 
-                stopPresenceService()
+                stopNativePresence()
 
                 startButton.text =
                     "START ACTIVITY"
@@ -576,7 +618,7 @@ class MainActivity : Activity() {
         )
 
         val footer = TextView(this).apply {
-            text = "Runs in background until STOP"
+            text = "TEST MODE - runs only while app is open"
             textSize = 10f
             setTextColor(
                 Color.rgb(
@@ -612,4 +654,11 @@ class MainActivity : Activity() {
 
         setContentView(root)
     }
+
+    override fun onDestroy() {
+        stopNativePresence()
+        super.onDestroy()
+    }
+
+
 }
