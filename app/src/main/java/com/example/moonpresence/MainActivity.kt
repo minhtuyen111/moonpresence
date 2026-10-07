@@ -53,23 +53,23 @@ class MainActivity : Activity() {
 
         val appId = EditText(this).apply {
             hint = "Discord App ID"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_NUMBER
         }
 
         val game = EditText(this).apply {
             hint = "Tên game / hoạt động"
-            singleLine = true
+            setSingleLine(true)
         }
 
         val details = EditText(this).apply {
             hint = "Mô tả"
-            singleLine = true
+            setSingleLine(true)
         }
 
         val state = EditText(this).apply {
             hint = "Trạng thái"
-            singleLine = true
+            setSingleLine(true)
         }
 
         val time = CheckBox(this).apply {

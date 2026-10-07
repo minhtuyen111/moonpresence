@@ -5,6 +5,7 @@
 
     <application
         android:label="Lê Minh Tuyến"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light">
 
         <activity
