@@ -44,13 +44,11 @@ class MainActivity : Activity() {
 
         val appIdInput = EditText(this).apply {
             hint = "Discord Application ID"
-            singleLine = true
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
 
         val gameNameInput = EditText(this).apply {
             hint = "Tên game"
-            singleLine = true
         }
 
         val start = Button(this).apply {
