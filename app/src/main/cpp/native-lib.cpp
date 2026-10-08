@@ -69,7 +69,7 @@ static void SendPresence() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeConnect(JNIEnv*, jobject, jlong appId) {
+Java_com_example_moonpresence_Native_nativeConnect(JNIEnv*, jobject, jlong appId) {
     if (g_client) { g_client->Disconnect(); g_client.reset(); }
     g_ready = false;
     g_start = 0;
@@ -126,7 +126,7 @@ Java_com_example_moonpresence_MainActivity_nativeConnect(JNIEnv*, jobject, jlong
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeSetPresence(
+Java_com_example_moonpresence_Native_nativeSetPresence(
     JNIEnv* env, jobject, jbyteArray name, jbyteArray details, jbyteArray state,
     jbyteArray image, jbyteArray btnLabel, jbyteArray btnUrl, jboolean timer) {
     g_cfg.name = ToStr(env, name);
@@ -141,7 +141,7 @@ Java_com_example_moonpresence_MainActivity_nativeSetPresence(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeStop(JNIEnv*, jobject) {
+Java_com_example_moonpresence_Native_nativeStop(JNIEnv*, jobject) {
     if (g_client) {
         g_client->ClearRichPresence();
         g_client->Disconnect();
@@ -151,11 +151,11 @@ Java_com_example_moonpresence_MainActivity_nativeStop(JNIEnv*, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_moonpresence_MainActivity_nativeTick(JNIEnv*, jobject) {
+Java_com_example_moonpresence_Native_nativeTick(JNIEnv*, jobject) {
     discordpp::RunCallbacks();
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_example_moonpresence_MainActivity_nativeStatus(JNIEnv* env, jobject) {
+Java_com_example_moonpresence_Native_nativeStatus(JNIEnv* env, jobject) {
     return env->NewStringUTF(g_status.c_str());
 }

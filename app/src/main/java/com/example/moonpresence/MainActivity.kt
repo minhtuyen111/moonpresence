@@ -1,13 +1,16 @@
 package com.example.moonpresence
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -23,38 +26,25 @@ import com.discord.socialsdk.DiscordSocialSdkInit
 class MainActivity : Activity() {
 
     companion object {
-        init { System.loadLibrary("moonpresence") }
         const val REDIRECT = "discord-moonpresence:/authorize/callback"
     }
 
-    private external fun nativeConnect(appId: Long)
-    private external fun nativeSetPresence(
-        name: ByteArray, details: ByteArray, state: ByteArray, image: ByteArray,
-        btnLabel: ByteArray, btnUrl: ByteArray, timer: Boolean
-    )
-    private external fun nativeStop()
-    private external fun nativeTick()
-    private external fun nativeStatus(): String
-
     private val handler = Handler(Looper.getMainLooper())
-    private var count = 0
     private lateinit var statusView: TextView
     private val prefs by lazy { getSharedPreferences("cfg", Context.MODE_PRIVATE) }
 
     private val fields = LinkedHashMap<String, EditText>()
     private lateinit var timerSwitch: Switch
 
-    private val ticker = object : Runnable {
+    private val statusPoller = object : Runnable {
         override fun run() {
-            nativeTick()
-            if (++count % 30 == 0) statusView.text = nativeStatus()
-            handler.postDelayed(this, 16)
+            statusView.text = Native.nativeStatus()
+            handler.postDelayed(this, 500)
         }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    // Ô nhập: để trống, chỉ hiện gợi ý mờ (hint), tắt gợi ý bàn phím và autofill
     private fun addField(root: LinearLayout, key: String, label: String, hint: String,
                          numeric: Boolean = false) {
         root.addView(TextView(this).apply { text = label; setPadding(0, dp(12), 0, 0) })
@@ -64,7 +54,7 @@ class MainActivity : Activity() {
             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            if (key == "appId") setText(prefs.getString("appId", ""))  // chỉ nhớ App ID
+            if (key == "appId") setText(prefs.getString("appId", ""))
         }
         fields[key] = et
         root.addView(et, LinearLayout.LayoutParams(
@@ -75,14 +65,23 @@ class MainActivity : Activity() {
     private fun bytes(key: String) = text(key).toByteArray(Charsets.UTF_8)
 
     private fun pushPresence() {
-        nativeSetPresence(
+        Native.nativeSetPresence(
             bytes("name"), bytes("details"), bytes("state"), bytes("image"),
             bytes("btnLabel"), bytes("btnUrl"), timerSwitch.isChecked
         )
     }
 
+    private fun startKeepAlive() {
+        val i = Intent(this, PresenceService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -113,7 +112,8 @@ class MainActivity : Activity() {
                     Toast.makeText(context, "Nhập Application ID (chỉ số)", Toast.LENGTH_SHORT).show()
                 } else {
                     prefs.edit().putString("appId", id.toString()).apply()
-                    nativeConnect(id)
+                    startKeepAlive()
+                    Native.nativeConnect(id)
                     pushPresence()
                 }
             }
@@ -124,7 +124,16 @@ class MainActivity : Activity() {
         })
         root.addView(Button(this).apply {
             text = "Dừng"
-            setOnClickListener { nativeStop() }
+            setOnClickListener {
+                Native.nativeStop()
+                stopService(Intent(context, PresenceService::class.java))
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "Tắt tối ưu pin cho app (giữ presence lâu hơn)"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
         })
 
         statusView = TextView(this).apply { text = "Chưa kết nối"; setPadding(0, dp(16), 0, 0) }
@@ -146,11 +155,15 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
 
         DiscordSocialSdkInit.setEngineActivity(this)
-        handler.post(ticker)
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacks(ticker)
-        super.onDestroy()
+    override fun onResume() {
+        super.onResume()
+        handler.post(statusPoller)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(statusPoller)
+        super.onPause()
     }
 }
