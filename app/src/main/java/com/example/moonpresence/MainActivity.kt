@@ -6,16 +6,23 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -27,6 +34,15 @@ class MainActivity : Activity() {
 
     companion object {
         const val REDIRECT = "discord-moonpresence:/authorize/callback"
+        const val TIKTOK_URL = "https://www.tiktok.com/@minhtuyen523"
+
+        private const val BG = 0xFF0F1124.toInt()
+        private const val CARD = 0xFF1A1D36.toInt()
+        private const val FIELD = 0xFF252A4A.toInt()
+        private const val MUTED = 0xFF9AA0C3.toInt()
+        private const val ACCENT = 0xFF5865F2.toInt()
+        private const val DANGER = 0xFFED4245.toInt()
+        private const val NEUTRAL = 0xFF2E3358.toInt()
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -45,11 +61,43 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun addField(root: LinearLayout, key: String, label: String, hint: String,
+    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
+
+    private fun matchWrap(topDp: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = dp(topDp) }
+
+    private fun card(root: LinearLayout, topDp: Int = 14): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(CARD, 20)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+        root.addView(c, matchWrap(topDp))
+        return c
+    }
+
+    private fun caption(parent: LinearLayout, label: String, topDp: Int = 12) {
+        parent.addView(TextView(this).apply {
+            text = label
+            setTextColor(MUTED)
+            textSize = 12f
+        }, matchWrap(topDp))
+    }
+
+    private fun addField(parent: LinearLayout, key: String, label: String, hint: String,
                          numeric: Boolean = false) {
-        root.addView(TextView(this).apply { text = label; setPadding(0, dp(12), 0, 0) })
+        caption(parent, label)
         val et = EditText(this).apply {
             this.hint = hint
+            setHintTextColor(0xFF6B7199.toInt())
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = rounded(FIELD, 12)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             inputType = if (numeric) InputType.TYPE_CLASS_NUMBER
             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -57,17 +105,39 @@ class MainActivity : Activity() {
             if (key == "appId") setText(prefs.getString("appId", ""))
         }
         fields[key] = et
-        root.addView(et, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        parent.addView(et, matchWrap(6))
+    }
+
+    private fun styledButton(parent: LinearLayout, label: String, bg: Int, onClick: () -> Unit) {
+        parent.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = rounded(bg, 14)
+            stateListAnimator = null
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setOnClickListener { onClick() }
+        }, matchWrap(10))
     }
 
     private fun text(key: String) = fields[key]!!.text.toString().trim()
-    private fun bytes(key: String) = text(key).toByteArray(Charsets.UTF_8)
+    private fun bytes(s: String) = s.toByteArray(Charsets.UTF_8)
 
     private fun pushPresence() {
+        // Chuẩn hóa nút: tự thêm https:// nếu thiếu, tự đặt tên nếu chỉ nhập link
+        var url = text("btnUrl")
+        if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+            url = "https://$url"
+        }
+        var label = text("btnLabel")
+        if (url.isNotEmpty() && label.isEmpty()) label = "Mở link"
+        label = label.take(32)
+
         Native.nativeSetPresence(
-            bytes("name"), bytes("details"), bytes("state"), bytes("image"),
-            bytes("btnLabel"), bytes("btnUrl"), timerSwitch.isChecked
+            bytes(text("name")), bytes(text("details")), bytes(text("state")),
+            ByteArray(0),                       // không dùng ảnh lớn
+            bytes(label), bytes(url), timerSwitch.isChecked
         )
     }
 
@@ -78,6 +148,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
 
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -85,74 +157,158 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(40), dp(20), dp(40))
+            setPadding(dp(18), dp(28), dp(18), dp(36))
         }
-        root.addView(TextView(this).apply { text = "Lê Minh Tuyến"; textSize = 22f })
 
-        addField(root, "appId", "Application ID", "Dán Application ID từ Developer Portal", numeric = true)
-        addField(root, "name", "Tên hoạt động (dòng đậm trên cùng)", "Tên hoạt động")
-        addField(root, "details", "Dòng 2", "Dòng 2")
-        addField(root, "state", "Dòng 3", "Dòng 3")
-        addField(root, "image", "Ảnh lớn", "Key asset hoặc link ảnh https://…")
-        addField(root, "btnLabel", "Tên nút", "Để trống = không có nút")
-        addField(root, "btnUrl", "Link của nút", "https://…")
+        // ===== Header =====
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.app_icon)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(16).toFloat())
+                }
+            }
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(dp(60), dp(60)))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = "Lê Minh Tuyến"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        titles.addView(TextView(this).apply {
+            text = "Discord Rich Presence"
+            setTextColor(MUTED)
+            textSize = 13f
+        })
+        header.addView(titles, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
+        root.addView(header, matchWrap())
+
+        // ===== TikTok =====
+        val tiktok = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(0xFF000000.toInt(), 20)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            isClickable = true
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TIKTOK_URL)))
+            }
+        }
+        tiktok.addView(TikTokLogoView(this), LinearLayout.LayoutParams(dp(38), dp(38)))
+        val ttText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ttText.addView(TextView(this).apply {
+            text = "Theo dõi mình trên TikTok"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        ttText.addView(TextView(this).apply {
+            text = "@minhtuyen523"
+            setTextColor(MUTED)
+            textSize = 13f
+        })
+        tiktok.addView(ttText, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
+        tiktok.addView(TextView(this).apply {
+            text = "›"
+            setTextColor(MUTED)
+            textSize = 26f
+        })
+        root.addView(tiktok, matchWrap(18))
+
+        // ===== Form =====
+        val form = card(root, 14)
+        form.addView(TextView(this).apply {
+            text = "Nội dung hiển thị"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        addField(form, "appId", "Application ID", "Dán Application ID từ Developer Portal", numeric = true)
+        addField(form, "name", "Tên hoạt động (dòng đậm trên cùng)", "Tên hoạt động")
+        addField(form, "details", "Dòng 2", "Dòng 2")
+        addField(form, "state", "Dòng 3", "Dòng 3")
+        addField(form, "btnLabel", "Tên nút", "Để trống = tự đặt là \"Mở link\"")
+        addField(form, "btnUrl", "Link của nút", "https://…")
 
         timerSwitch = Switch(this).apply {
             text = "Hiện đồng hồ (đếm từ lúc kết nối)"
+            setTextColor(Color.WHITE)
             isChecked = true
-            setPadding(0, dp(16), 0, dp(8))
         }
-        root.addView(timerSwitch)
+        form.addView(timerSwitch, matchWrap(16))
 
-        root.addView(Button(this).apply {
-            text = "Kết nối Discord"
-            setOnClickListener {
-                val id = text("appId").toLongOrNull()
-                if (id == null) {
-                    Toast.makeText(context, "Nhập Application ID (chỉ số)", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.edit().putString("appId", id.toString()).apply()
-                    startKeepAlive()
-                    Native.nativeConnect(id)
-                    pushPresence()
-                }
+        // ===== Nút điều khiển =====
+        val actions = card(root, 14)
+        styledButton(actions, "Kết nối Discord", ACCENT) {
+            val id = text("appId").toLongOrNull()
+            if (id == null) {
+                Toast.makeText(this, "Nhập Application ID (chỉ số)", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.edit().putString("appId", id.toString()).apply()
+                startKeepAlive()
+                Native.nativeConnect(id)
+                pushPresence()
             }
-        })
-        root.addView(Button(this).apply {
-            text = "Cập nhật presence"
-            setOnClickListener { pushPresence() }
-        })
-        root.addView(Button(this).apply {
-            text = "Dừng"
-            setOnClickListener {
-                Native.nativeStop()
-                stopService(Intent(context, PresenceService::class.java))
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "Tắt tối ưu pin cho app (giữ presence lâu hơn)"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            }
-        })
+        }
+        styledButton(actions, "Cập nhật presence", NEUTRAL) { pushPresence() }
+        styledButton(actions, "Dừng", DANGER) {
+            Native.nativeStop()
+            stopService(Intent(this, PresenceService::class.java))
+        }
+        styledButton(actions, "Tắt tối ưu pin (giữ presence lâu hơn)", NEUTRAL) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
 
-        statusView = TextView(this).apply { text = "Chưa kết nối"; setPadding(0, dp(16), 0, 0) }
-        root.addView(statusView)
+        // ===== Trạng thái =====
+        val status = card(root, 14)
+        caption(status, "Trạng thái", 0)
+        statusView = TextView(this).apply {
+            text = "Chưa kết nối"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        status.addView(statusView, matchWrap(6))
 
-        root.addView(TextView(this).apply {
-            setPadding(0, dp(24), 0, 0)
-            text = "Developer Portal → OAuth2: bật Public Client, thêm đúng Redirect sau rồi bấm Save Changes:\n$REDIRECT"
+        // ===== Hướng dẫn redirect =====
+        val help = card(root, 14)
+        help.addView(TextView(this).apply {
+            text = "Cài đặt 1 lần: Developer Portal → OAuth2 → bật Public Client, thêm Redirect bên dưới rồi bấm Lưu thay đổi."
+            setTextColor(MUTED)
+            textSize = 13f
         })
-        root.addView(Button(this).apply {
-            text = "Sao chép Redirect"
-            setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("redirect", REDIRECT))
-                Toast.makeText(context, "Đã sao chép", Toast.LENGTH_SHORT).show()
-            }
-        })
+        help.addView(TextView(this).apply {
+            text = REDIRECT
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            background = rounded(FIELD, 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setTextIsSelectable(true)
+        }, matchWrap(10))
+        styledButton(help, "Sao chép Redirect", NEUTRAL) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("redirect", REDIRECT))
+            Toast.makeText(this, "Đã sao chép", Toast.LENGTH_SHORT).show()
+        }
+        help.addView(TextView(this).apply {
+            text = "Lưu ý: Discord thường không hiện nút link trên chính profile của bạn, hãy nhờ người khác xem để kiểm tra."
+            setTextColor(MUTED)
+            textSize = 12f
+        }, matchWrap(12))
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isFillViewport = true
+            addView(root)
+        })
 
         DiscordSocialSdkInit.setEngineActivity(this)
     }
