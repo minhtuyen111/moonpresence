@@ -3,8 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val discordAppId = (project.findProperty("DISCORD_APP_ID") as String).trim()
-
 android {
     namespace = "com.example.moonpresence"
     compileSdk = 34
@@ -14,14 +12,10 @@ android {
         applicationId = "com.example.moonpresence"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        buildConfigField("long", "APP_ID", "${discordAppId}L")
-        manifestPlaceholders["discordScheme"] = "discord-$discordAppId"
     }
-
-    buildFeatures { buildConfig = true }
 
     externalNativeBuild {
         cmake {
@@ -39,4 +33,7 @@ android {
 
 dependencies {
     implementation(files("libs/discord_partner_sdk.aar"))
+    // SDK cần 2 thư viện này (đăng nhập qua Custom Tabs + foreground service)
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.core:core:1.12.0")
 }

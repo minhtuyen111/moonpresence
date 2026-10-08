@@ -5,7 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:label="MoonPresence"
+        android:label="Lê Minh Tuyến"
+        android:icon="@drawable/app_icon"
+        android:roundIcon="@drawable/app_icon"
         android:theme="@android:style/Theme.Material.Light">
 
         <activity android:name=".MainActivity" android:exported="true"
@@ -16,13 +18,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Scheme cố định, dùng chung cho mọi Application ID -->
         <activity android:name="com.discord.socialsdk.AuthenticationActivity"
             android:exported="true" tools:node="merge">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${discordScheme}" />
+                <data android:scheme="discord-moonpresence" />
             </intent-filter>
         </activity>
     </application>
