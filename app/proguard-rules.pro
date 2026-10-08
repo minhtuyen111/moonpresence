@@ -1,0 +1,5 @@
+-keep class com.discord.** { *; }
+-keep class com.example.moonpresence.Native { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn **
+-repackageclasses ''

@@ -22,6 +22,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -47,7 +48,7 @@ class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var statusView: TextView
-    private val prefs by lazy { getSharedPreferences("cfg", Context.MODE_PRIVATE) }
+    private val prefs by lazy { Store.prefs(this) }
 
     private val fields = LinkedHashMap<String, EditText>()
     private lateinit var timerSwitch: Switch
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
     private fun addField(parent: LinearLayout, key: String, label: String, hint: String,
                          numeric: Boolean = false) {
         caption(parent, label)
+        val running = prefs.getBoolean("running", false)
         val et = EditText(this).apply {
             this.hint = hint
             setHintTextColor(0xFF6B7199.toInt())
@@ -102,7 +104,9 @@ class MainActivity : Activity() {
             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            // Chỉ điền lại nội dung khi presence đang chạy, để không ghi đè nhầm
             if (key == "appId") setText(prefs.getString("appId", ""))
+            else if (running) setText(prefs.getString("ui_$key", ""))
         }
         fields[key] = et
         parent.addView(et, matchWrap(6))
@@ -122,10 +126,29 @@ class MainActivity : Activity() {
     }
 
     private fun text(key: String) = fields[key]!!.text.toString().trim()
-    private fun bytes(s: String) = s.toByteArray(Charsets.UTF_8)
 
-    private fun pushPresence() {
-        // Chuẩn hóa nút: tự thêm https:// nếu thiếu, tự đặt tên nếu chỉ nhập link
+    /** "giờ" | "giờ:phút" | "giờ:phút:giây" -> số giây, -1 nếu sai định dạng. */
+    private fun parseSeconds(s: String): Long {
+        if (s.isBlank()) return 0
+        val parts = s.trim().split(":").map { it.trim().toLongOrNull() ?: return -1 }
+        if (parts.any { it < 0 }) return -1
+        return when (parts.size) {
+            1 -> parts[0] * 3600
+            2 -> parts[0] * 3600 + parts[1] * 60
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> -1
+        }
+    }
+
+    /** Lưu cấu hình và gửi presence. Trả về false nếu dữ liệu không hợp lệ. */
+    private fun pushPresence(restartTimer: Boolean): Boolean {
+        val playedText = text("played")
+        val offset = parseSeconds(playedText)
+        if (offset < 0) {
+            Toast.makeText(this, "Thời gian đã chơi sai định dạng (vd 140006:20:45)", Toast.LENGTH_LONG).show()
+            return false
+        }
+
         var url = text("btnUrl")
         if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
             url = "https://$url"
@@ -134,11 +157,25 @@ class MainActivity : Activity() {
         if (url.isNotEmpty() && label.isEmpty()) label = "Mở link"
         label = label.take(32)
 
-        Native.nativeSetPresence(
-            bytes(text("name")), bytes(text("details")), bytes(text("state")),
-            ByteArray(0),                       // không dùng ảnh lớn
-            bytes(label), bytes(url), timerSwitch.isChecked
-        )
+        val e = prefs.edit()
+        fields.forEach { (k, v) -> e.putString("ui_$k", v.text.toString().trim()) }
+        e.putString("name", text("name"))
+        e.putString("details", text("details"))
+        e.putString("state", text("state"))
+        e.putString("btnLabel", label)
+        e.putString("btnUrl", url)
+        e.putBoolean("timer", timerSwitch.isChecked)
+
+        // Mốc bắt đầu: chỉ tính lại khi kết nối mới hoặc khi bạn đổi ô "Thời gian đã chơi"
+        val lastPlayed = prefs.getString("lastPlayed", null)
+        if (restartTimer || prefs.getLong("startEpoch", 0L) == 0L || playedText != lastPlayed) {
+            e.putLong("startEpoch", System.currentTimeMillis() / 1000 - offset)
+            e.putString("lastPlayed", playedText)
+        }
+        e.apply()
+
+        Store.applyPresence(prefs)
+        return true
     }
 
     private fun startKeepAlive() {
@@ -191,7 +228,7 @@ class MainActivity : Activity() {
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
         root.addView(header, matchWrap())
 
-        // ===== TikTok =====
+        // ===== TikTok (logo = ảnh bạn gửi: res/drawable/tiktok_logo.png) =====
         val tiktok = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -202,7 +239,15 @@ class MainActivity : Activity() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TIKTOK_URL)))
             }
         }
-        tiktok.addView(TikTokLogoView(this), LinearLayout.LayoutParams(dp(38), dp(38)))
+        val tile = FrameLayout(this).apply {
+            background = rounded(Color.WHITE, 12)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+        tile.addView(ImageView(this).apply {
+            setImageResource(R.drawable.tiktok_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        tiktok.addView(tile, LinearLayout.LayoutParams(dp(46), dp(46)))
         val ttText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ttText.addView(TextView(this).apply {
             text = "Theo dõi mình trên TikTok"
@@ -236,13 +281,14 @@ class MainActivity : Activity() {
         addField(form, "name", "Tên hoạt động (dòng đậm trên cùng)", "Tên hoạt động")
         addField(form, "details", "Dòng 2", "Dòng 2")
         addField(form, "state", "Dòng 3", "Dòng 3")
+        addField(form, "played", "Thời gian đã chơi (giờ:phút:giây)", "Ví dụ 140006:20:45 • để trống = bắt đầu từ 0")
         addField(form, "btnLabel", "Tên nút", "Để trống = tự đặt là \"Mở link\"")
         addField(form, "btnUrl", "Link của nút", "https://…")
 
         timerSwitch = Switch(this).apply {
-            text = "Hiện đồng hồ (đếm từ lúc kết nối)"
+            text = "Hiện đồng hồ thời gian chơi"
             setTextColor(Color.WHITE)
-            isChecked = true
+            isChecked = prefs.getBoolean("timer", true)
         }
         form.addView(timerSwitch, matchWrap(16))
 
@@ -252,19 +298,21 @@ class MainActivity : Activity() {
             val id = text("appId").toLongOrNull()
             if (id == null) {
                 Toast.makeText(this, "Nhập Application ID (chỉ số)", Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.edit().putString("appId", id.toString()).apply()
+            } else if (pushPresence(restartTimer = true)) {
+                prefs.edit().putString("appId", id.toString())
+                    .putBoolean("running", true).remove("refresh").apply()
                 startKeepAlive()
                 Native.nativeConnect(id)
-                pushPresence()
+                Store.applyPresence(prefs)
             }
         }
-        styledButton(actions, "Cập nhật presence", NEUTRAL) { pushPresence() }
+        styledButton(actions, "Cập nhật presence", NEUTRAL) { pushPresence(restartTimer = false) }
         styledButton(actions, "Dừng", DANGER) {
             Native.nativeStop()
+            prefs.edit().putBoolean("running", false).remove("refresh").apply()
             stopService(Intent(this, PresenceService::class.java))
         }
-        styledButton(actions, "Tắt tối ưu pin (giữ presence lâu hơn)", NEUTRAL) {
+        styledButton(actions, "Tắt tối ưu pin (chạy ngầm bền hơn)", NEUTRAL) {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
 
@@ -272,7 +320,7 @@ class MainActivity : Activity() {
         val status = card(root, 14)
         caption(status, "Trạng thái", 0)
         statusView = TextView(this).apply {
-            text = "Chưa kết nối"
+            text = if (prefs.getBoolean("running", false)) "Đang chạy ngầm" else "Chưa kết nối"
             setTextColor(Color.WHITE)
             textSize = 14f
         }
