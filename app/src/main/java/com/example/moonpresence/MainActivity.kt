@@ -1,11 +1,15 @@
 package com.example.moonpresence
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -20,6 +24,7 @@ class MainActivity : Activity() {
 
     companion object {
         init { System.loadLibrary("moonpresence") }
+        const val REDIRECT = "discord-moonpresence:/authorize/callback"
     }
 
     private external fun nativeConnect(appId: Long)
@@ -49,13 +54,17 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun addField(root: LinearLayout, key: String, label: String, def: String = "",
+    // Ô nhập: để trống, chỉ hiện gợi ý mờ (hint), tắt gợi ý bàn phím và autofill
+    private fun addField(root: LinearLayout, key: String, label: String, hint: String,
                          numeric: Boolean = false) {
         root.addView(TextView(this).apply { text = label; setPadding(0, dp(12), 0, 0) })
         val et = EditText(this).apply {
-            setText(prefs.getString(key, def))
-            setSingleLine(false)
-            if (numeric) inputType = InputType.TYPE_CLASS_NUMBER
+            this.hint = hint
+            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER
+            else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            if (key == "appId") setText(prefs.getString("appId", ""))  // chỉ nhớ App ID
         }
         fields[key] = et
         root.addView(et, LinearLayout.LayoutParams(
@@ -64,13 +73,6 @@ class MainActivity : Activity() {
 
     private fun text(key: String) = fields[key]!!.text.toString().trim()
     private fun bytes(key: String) = text(key).toByteArray(Charsets.UTF_8)
-
-    private fun save() {
-        val e = prefs.edit()
-        fields.forEach { (k, v) -> e.putString(k, v.text.toString().trim()) }
-        e.putBoolean("timer", timerSwitch.isChecked)
-        e.apply()
-    }
 
     private fun pushPresence() {
         nativeSetPresence(
@@ -88,17 +90,17 @@ class MainActivity : Activity() {
         }
         root.addView(TextView(this).apply { text = "Lê Minh Tuyến"; textSize = 22f })
 
-        addField(root, "appId", "Application ID (từ Discord Developer Portal)", numeric = true)
-        addField(root, "name", "Tên hoạt động (dòng đậm trên cùng)", "Lost in the moonlight.")
-        addField(root, "details", "Dòng 2", "i cant forget his voice...")
-        addField(root, "state", "Dòng 3", "ThaoNguyen")
-        addField(root, "image", "Ảnh lớn (key asset hoặc link ảnh https://…)", "moon")
-        addField(root, "btnLabel", "Tên nút (để trống = không có nút)", "Trăng và Sao.")
-        addField(root, "btnUrl", "Link của nút", "https://example.com")
+        addField(root, "appId", "Application ID", "Dán Application ID từ Developer Portal", numeric = true)
+        addField(root, "name", "Tên hoạt động (dòng đậm trên cùng)", "Tên hoạt động")
+        addField(root, "details", "Dòng 2", "Dòng 2")
+        addField(root, "state", "Dòng 3", "Dòng 3")
+        addField(root, "image", "Ảnh lớn", "Key asset hoặc link ảnh https://…")
+        addField(root, "btnLabel", "Tên nút", "Để trống = không có nút")
+        addField(root, "btnUrl", "Link của nút", "https://…")
 
         timerSwitch = Switch(this).apply {
             text = "Hiện đồng hồ (đếm từ lúc kết nối)"
-            isChecked = prefs.getBoolean("timer", true)
+            isChecked = true
             setPadding(0, dp(16), 0, dp(8))
         }
         root.addView(timerSwitch)
@@ -106,11 +108,11 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Kết nối Discord"
             setOnClickListener {
-                save()
                 val id = text("appId").toLongOrNull()
                 if (id == null) {
                     Toast.makeText(context, "Nhập Application ID (chỉ số)", Toast.LENGTH_SHORT).show()
                 } else {
+                    prefs.edit().putString("appId", id.toString()).apply()
                     nativeConnect(id)
                     pushPresence()
                 }
@@ -118,7 +120,7 @@ class MainActivity : Activity() {
         })
         root.addView(Button(this).apply {
             text = "Cập nhật presence"
-            setOnClickListener { save(); pushPresence() }
+            setOnClickListener { pushPresence() }
         })
         root.addView(Button(this).apply {
             text = "Dừng"
@@ -130,8 +132,15 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply {
             setPadding(0, dp(24), 0, 0)
-            text = "Cần làm 1 lần trong Developer Portal của app bạn: OAuth2 → bật Public Client " +
-                "và thêm Redirect: discord-moonpresence:/authorize/callback"
+            text = "Developer Portal → OAuth2: bật Public Client, thêm đúng Redirect sau rồi bấm Save Changes:\n$REDIRECT"
+        })
+        root.addView(Button(this).apply {
+            text = "Sao chép Redirect"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("redirect", REDIRECT))
+                Toast.makeText(context, "Đã sao chép", Toast.LENGTH_SHORT).show()
+            }
         })
 
         setContentView(ScrollView(this).apply { addView(root) })
